@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<title>IMU · Live 3D Board</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Rajdhani:wght@300;500;700&display=swap');
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:      #070b10;
+    --panel:   #0d1520;
+    --border:  #1a2e44;
+    --green:   #00ff9d;
+    --cyan:    #00d4ff;
+    --amber:   #ffb020;
+    --red:     #ff3d5a;
+    --text:    #c8dae8;
+    --dim:     #4a6070;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Rajdhani', sans-serif;
+    height: 100vh;
+    display: grid;
+    grid-template-columns: 1fr 260px;
+    grid-template-rows: 48px 1fr;
+    overflow: hidden;
+  }
+
+  /* ── Top bar ── */
+  header {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    padding: 0 20px;
+    border-bottom: 1px solid var(--border);
+    background: var(--panel);
+  }
+  .logo {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 13px;
+    color: var(--green);
+    letter-spacing: 3px;
+    text-transform: uppercase;
+  }
+  .logo span { color: var(--dim); }
+  .status-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--red);
+    box-shadow: 0 0 6px var(--red);
+    transition: background .3s, box-shadow .3s;
+    flex-shrink: 0;
+  }
+  .status-dot.on { background: var(--green); box-shadow: 0 0 8px var(--green); }
+  .status-label {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px;
+    color: var(--dim);
+    letter-spacing: 1px;
+  }
+  .hz-badge {
+    margin-left: auto;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px;
+    color: var(--cyan);
+    letter-spacing: 1px;
+  }
+
+  /* ── Canvas ── */
+  #canvas-wrap {
+    position: relative;
+    overflow: hidden;
+    background:
+      radial-gradient(ellipse 80% 60% at 50% 40%, #0a1828 0%, var(--bg) 100%);
+  }
+  canvas { display: block; }
+
+  /* subtle grid overlay */
+  #canvas-wrap::before {
+    content: '';
+    position: absolute; inset: 0;
+    background-image:
+      linear-gradient(var(--border) 1px, transparent 1px),
+      linear-gradient(90deg, var(--border) 1px, transparent 1px);
+    background-size: 40px 40px;
+    opacity: .18;
+    pointer-events: none;
+  }
+
+  /* ── Side panel ── */
+  aside {
+    background: var(--panel);
+    border-left: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    overflow-y: auto;
+    padding: 0 0 16px;
+  }
+
+  .section-title {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 2px;
+    color: var(--dim);
+    padding: 16px 16px 8px;
+    border-bottom: 1px solid var(--border);
+    text-transform: uppercase;
+  }
+
+  .gauge-group { padding: 12px 16px; display: flex; flex-direction: column; gap: 12px; }
+
+  .gauge-row { display: flex; flex-direction: column; gap: 4px; }
+  .gauge-label {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+  }
+  .gauge-name {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+  }
+  .gauge-val {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 14px;
+  }
+  .gauge-track {
+    height: 4px;
+    background: #111c27;
+    border-radius: 2px;
+    overflow: hidden;
+  }
+  .gauge-fill {
+    height: 100%;
+    border-radius: 2px;
+    transition: width .08s linear;
+  }
+
+  .roll-color  { color: var(--green);  }
+  .pitch-color { color: var(--cyan);   }
+  .yaw-color   { color: var(--amber);  }
+  .roll-fill   { background: var(--green);  box-shadow: 0 0 6px var(--green); }
+  .pitch-fill  { background: var(--cyan);   box-shadow: 0 0 6px var(--cyan); }
+  .yaw-fill    { background: var(--amber);  box-shadow: 0 0 6px var(--amber); }
+
+  .accel-group { padding: 8px 16px 4px; display: flex; flex-direction: column; gap: 6px; }
+  .accel-row {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 5px 8px;
+    background: #0a1320;
+    border-radius: 4px;
+    border-left: 2px solid var(--border);
+  }
+  .accel-axis {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px;
+    color: var(--dim);
+  }
+  .accel-val {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 13px;
+    color: var(--text);
+  }
+
+  .reset-btn {
+    margin: 16px 16px 0;
+    padding: 8px;
+    background: none;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    color: var(--dim);
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 2px;
+    cursor: pointer;
+    text-transform: uppercase;
+    transition: border-color .2s, color .2s;
+  }
+  .reset-btn:hover {
+    border-color: var(--amber);
+    color: var(--amber);
+  }
+
+  .ws-input-row {
+    display: flex; gap: 6px; padding: 10px 16px 4px; align-items: center;
+  }
+  .ws-input {
+    flex: 1;
+    background: #0a1320;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    color: var(--text);
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px;
+    padding: 5px 8px;
+  }
+  .ws-input:focus { outline: none; border-color: var(--cyan); }
+  .connect-btn {
+    padding: 5px 10px;
+    background: none;
+    border: 1px solid var(--cyan);
+    border-radius: 4px;
+    color: var(--cyan);
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 1px;
+    cursor: pointer;
+    transition: background .2s;
+  }
+  .connect-btn:hover { background: rgba(0,212,255,.1); }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">IMU<span>//</span>MONITOR</div>
+  <div class="status-dot" id="dot"></div>
+  <div class="status-label" id="status-label">DISCONNECTED</div>
+  <div class="hz-badge" id="hz-badge">— Hz</div>
+</header>
+
+<div id="canvas-wrap"></div>
+
+<aside>
+  <div class="section-title">WS Connection</div>
+  <div class="ws-input-row">
+    <input class="ws-input" id="ws-url" value="ws://localhost:8765"/>
+    <button class="connect-btn" id="connect-btn">CONN</button>
+  </div>
+
+  <div class="section-title" style="margin-top:8px">Orientation</div>
+  <div class="gauge-group">
+    <div class="gauge-row">
+      <div class="gauge-label">
+        <span class="gauge-name roll-color">Roll</span>
+        <span class="gauge-val roll-color" id="v-roll">0.00°</span>
+      </div>
+      <div class="gauge-track"><div class="gauge-fill roll-fill" id="b-roll" style="width:50%"></div></div>
+    </div>
+    <div class="gauge-row">
+      <div class="gauge-label">
+        <span class="gauge-name pitch-color">Pitch</span>
+        <span class="gauge-val pitch-color" id="v-pitch">0.00°</span>
+      </div>
+      <div class="gauge-track"><div class="gauge-fill pitch-fill" id="b-pitch" style="width:50%"></div></div>
+    </div>
+    <div class="gauge-row">
+      <div class="gauge-label">
+        <span class="gauge-name yaw-color">Yaw</span>
+        <span class="gauge-val yaw-color" id="v-yaw">0.00°</span>
+      </div>
+      <div class="gauge-track"><div class="gauge-fill yaw-fill" id="b-yaw" style="width:50%"></div></div>
+    </div>
+  </div>
+
+  <div class="section-title">Accelerometer (g)</div>
+  <div class="accel-group">
+    <div class="accel-row"><span class="accel-axis">AX</span><span class="accel-val" id="v-ax">0.0000</span></div>
+    <div class="accel-row"><span class="accel-axis">AY</span><span class="accel-val" id="v-ay">0.0000</span></div>
+    <div class="accel-row"><span class="accel-axis">AZ</span><span class="accel-val" id="v-az">0.0000</span></div>
+  </div>
+
+  <button class="reset-btn" id="reset-btn">↺ Reset Yaw</button>
+</aside>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+// ── Three.js setup ──────────────────────────────────────────────────────
+const wrap = document.getElementById('canvas-wrap');
+const W = () => wrap.clientWidth, H = () => wrap.clientHeight;
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(devicePixelRatio);
+renderer.setSize(W(), H());
+renderer.shadowMap.enabled = true;
+wrap.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(45, W()/H(), 0.1, 100);
+camera.position.set(0, 2.5, 5.5);
+camera.lookAt(0, 0, 0);
+
+window.addEventListener('resize', () => {
+  renderer.setSize(W(), H());
+  camera.aspect = W()/H();
+  camera.updateProjectionMatrix();
+});
+
+// Lights
+scene.add(new THREE.AmbientLight(0x203040, 1.2));
+const sun = new THREE.DirectionalLight(0xffffff, 1.4);
+sun.position.set(5, 8, 5);
+sun.castShadow = true;
+scene.add(sun);
+const fill = new THREE.DirectionalLight(0x00d4ff, 0.4);
+fill.position.set(-5, 2, -3);
+scene.add(fill);
+const rim = new THREE.DirectionalLight(0x00ff9d, 0.3);
+rim.position.set(0, -4, 4);
+scene.add(rim);
+
+// ── Board model ─────────────────────────────────────────────────────────
+const board = new THREE.Group();
+scene.add(board);
+
+const pcbMat = new THREE.MeshStandardMaterial({
+  color: 0x1a6b3a, roughness: 0.6, metalness: 0.2
+});
+const silkMat = new THREE.MeshStandardMaterial({
+  color: 0xffffff, roughness: 0.8, metalness: 0.0
+});
+const goldMat = new THREE.MeshStandardMaterial({
+  color: 0xd4aa30, roughness: 0.3, metalness: 0.9
+});
+const chipMat = new THREE.MeshStandardMaterial({
+  color: 0x1a1a1a, roughness: 0.4, metalness: 0.3
+});
+const capMat  = new THREE.MeshStandardMaterial({
+  color: 0x3a3a8a, roughness: 0.5, metalness: 0.1
+});
+const redMat  = new THREE.MeshStandardMaterial({ color: 0xff2020, emissive: 0x880000, roughness: 0.5 });
+
+function box(w,h,d, mat, x=0,y=0,z=0, rx=0,ry=0,rz=0) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), mat);
+  m.position.set(x,y,z);
+  m.rotation.set(rx,ry,rz);
+  m.castShadow = true;
+  board.add(m); return m;
+}
+function cyl(r,h, mat, x=0,y=0,z=0) {
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(r,r,h,16), mat);
+  m.position.set(x,y,z);
+  m.castShadow = true;
+  board.add(m); return m;
+}
+
+// PCB base (Arduino Uno ~68×53mm, scaled to world units)
+const BW=2.8, BH=0.07, BD=2.2;
+box(BW, BH, BD, pcbMat, 0,0,0);
+
+// Header pins left
+for (let i=0;i<14;i++) {
+  cyl(0.025, 0.25, goldMat, -1.25+i*0.185, 0.16, -0.92);
+}
+// Header pins right
+for (let i=0;i<6;i++) {
+  cyl(0.025, 0.25, goldMat, -0.45+i*0.185, 0.16, 0.92);
+}
+
+// Power header
+for (let i=0;i<6;i++) {
+  cyl(0.025, 0.25, goldMat, -1.2+i*0.185, 0.16, 0.92);
+}
+
+// Main chip (ATmega328)
+box(0.44,0.07,0.44, chipMat, 0.1, 0.07, -0.1);
+
+// Quartz crystal
+box(0.22,0.06,0.1, new THREE.MeshStandardMaterial({color:0xb8a040,roughness:.3,metalness:.8}), 0.55,0.07,0.05);
+
+// USB connector
+box(0.28,0.12,0.22, new THREE.MeshStandardMaterial({color:0x888888,roughness:.2,metalness:.8}), -1.3,0.1,-0.78);
+
+// Power jack
+cyl(0.15,0.2, new THREE.MeshStandardMaterial({color:0x222222,roughness:.4}), -1.2, 0.12, 0.72);
+
+// Capacitors
+[[-0.4,0.1,0.4],[0.3,0.1,0.5],[-0.7,0.1,0.2]].forEach(([x,y,z])=>{
+  cyl(0.07,0.2, capMat, x,y,z);
+});
+
+// Resistors
+[[-0.6,0.07,-0.3],[-0.8,0.07,-0.1],[0.6,0.07,0.3]].forEach(([x,y,z])=>{
+  box(0.16,0.05,0.07, new THREE.MeshStandardMaterial({color:0xc8a060,roughness:.7}), x,y,z);
+});
+
+// Reset button
+box(0.1,0.08,0.1, new THREE.MeshStandardMaterial({color:0xdddddd,roughness:.5}), 0.9,0.07,0.72);
+
+// LED (power)
+box(0.05,0.05,0.05, redMat, 0.75,0.07,0.72);
+
+// Voltage regulator
+box(0.12,0.1,0.08, new THREE.MeshStandardMaterial({color:0x333333,roughness:.4,metalness:.3}), -1.0,0.1,0.62);
+
+// Corner mounting holes (visual)
+const holeMat = new THREE.MeshStandardMaterial({color:0x0d1520, roughness:1});
+[[-1.3,-0.01,-1.0],[-1.3,-0.01,1.0],[1.3,-0.01,-1.0],[1.3,-0.01,1.0]].forEach(([x,y,z])=>{
+  cyl(0.06,0.1, holeMat, x,y,z);
+});
+
+// Silkscreen text (thin white lines as flat boxes)
+box(1.4,0.001,0.02, silkMat, 0,0.04,0.3);
+box(0.02,0.001,0.6, silkMat, -0.6,0.04,0);
+
+// Reference axes helper (small)
+const axHelper = new THREE.AxesHelper(0.6);
+board.add(axHelper);
+
+// ── Smooth rotation ─────────────────────────────────────────────────────
+let targetRoll=0, targetPitch=0, targetYaw=0;
+let yawOffset=0;
+const DEG = Math.PI/180;
+
+// ── WebSocket ───────────────────────────────────────────────────────────
+let ws = null;
+let lastMsgTime = 0, fpsAcc = 0, fpsFrames = 0;
+
+function connect(url) {
+  if (ws) ws.close();
+  ws = new WebSocket(url);
+
+  ws.onopen = () => {
+    dot.classList.add('on');
+    statusLabel.textContent = 'LIVE';
+  };
+  ws.onclose = ws.onerror = () => {
+    dot.classList.remove('on');
+    statusLabel.textContent = 'DISCONNECTED';
+    hzBadge.textContent = '— Hz';
+  };
+  ws.onmessage = (e) => {
+    const d = JSON.parse(e.data);
+    targetRoll  = d.roll;
+    targetPitch = d.pitch;
+    targetYaw   = d.yaw;
+
+    document.getElementById('v-roll').textContent  = d.roll.toFixed(2)+'°';
+    document.getElementById('v-pitch').textContent = d.pitch.toFixed(2)+'°';
+    document.getElementById('v-yaw').textContent   = d.yaw.toFixed(2)+'°';
+    document.getElementById('v-ax').textContent    = d.ax.toFixed(4);
+    document.getElementById('v-ay').textContent    = d.ay.toFixed(4);
+    document.getElementById('v-az').textContent    = d.az.toFixed(4);
+
+    // Gauge bars (map ±180 → 0–100%)
+    document.getElementById('b-roll').style.width  = (50 + d.roll/3.6)+'%';
+    document.getElementById('b-pitch').style.width = (50 + d.pitch/3.6)+'%';
+    document.getElementById('b-yaw').style.width   = ((d.yaw % 360 + 360) % 360 / 3.6)+'%';
+
+    // Hz counter
+    const now = performance.now();
+    if (lastMsgTime) { fpsAcc += 1000/(now-lastMsgTime); fpsFrames++; }
+    lastMsgTime = now;
+    if (fpsFrames >= 10) {
+      hzBadge.textContent = (fpsAcc/fpsFrames).toFixed(1)+' Hz';
+      fpsAcc = fpsFrames = 0;
+    }
+  };
+}
+
+// ── UI ───────────────────────────────────────────────────────────────────
+const dot         = document.getElementById('dot');
+const statusLabel = document.getElementById('status-label');
+const hzBadge     = document.getElementById('hz-badge');
+
+document.getElementById('connect-btn').onclick = () => {
+  connect(document.getElementById('ws-url').value.trim());
+};
+document.getElementById('reset-btn').onclick = () => {
+  yawOffset = targetYaw;
+};
+
+// ── Render loop ──────────────────────────────────────────────────────────
+const euler = new THREE.Euler();
+const LERP = 0.12;   // smoothing (0=no move, 1=instant)
+
+let curRoll=0, curPitch=0, curYaw=0;
+
+function animate() {
+  requestAnimationFrame(animate);
+
+  curRoll  += (targetRoll  - curRoll)  * LERP;
+  curPitch += (targetPitch - curPitch) * LERP;
+  curYaw   += ((targetYaw - yawOffset) - curYaw) * LERP;
+
+  // Intrinsic ZYX: yaw → pitch → roll
+  board.rotation.set(
+    curPitch * DEG,
+    curYaw   * DEG,
+    curRoll  * DEG,
+    'ZYX'
+  );
+
+  renderer.render(scene, camera);
+}
+animate();
+</script>
+</body>
+</html>
